@@ -51,11 +51,6 @@ const W = canvas.width, H = canvas.height;
 const groundY = H - 84;
 const ceilingY = 64;
 
-
-
-
-
-
 const COLORS = {
   bgTop:'#050c1a', bgBottom:'#1a3169', mountain1:'#0a1532', mountain2:'#152655',
   grid:'rgba(255,255,255,.05)', ground:'#27468d', groundEdge:'rgba(255,255,255,.24)',
@@ -85,13 +80,18 @@ if(bestClassic > 0){
 }
 let bestPortalTrials = Number(localStorage.getItem('switchRunnerBestPortalTrials') || 0);
 
-
 const state = {
   started:false, gameOver:false, score:0, speed:6.1, time:0, cameraShake:0, phase:0, mode:0, gravityDir:1,
   particles:[], stars:[], mountains:[], obstacles:[], platforms:[], pickups:[], portals:[],
   phaseTransfer:null, portalEventActive:false, nextPortalEvent:900,
   portalExitDueTime:null, portalExitKind:null,
   portalBaseline:null,
+  portalBannerFrames:0,
+  portalBannerTotal:90,
+  portalBannerText:'',
+  portalBannerSubtext:'',
+  portalBannerColor:COLORS.magenta,
+  portalPulseFrames:0,
   forestMode:false,
   spiderSide:'floor',
   spiderTransitFrames:0,
@@ -123,14 +123,75 @@ function phaseColor(i){ return COLORS[PHASES[i]]; }
 function updateLabels(){}
 function getPortalKindsForCurrentRun(){
   const classicPortalKinds = ['spider','gravity','jetpack','forest'];
-  const portalTrialsPortalKinds = [...classicPortalKinds, 'normal'];
-  if(state.selectedGameMode !== GAME_MODES.portalTrials) return classicPortalKinds;
-
-  const preselectedKind = state.portalTrial?.kind;
-  return portalTrialsPortalKinds.filter(kind => kind !== preselectedKind);
+  if(state.selectedGameMode === GAME_MODES.portalTrials) return [...classicPortalKinds, 'normal'];
+  return classicPortalKinds;
 }
 function getBestForCurrentGameMode(){
   return state.selectedGameMode === GAME_MODES.portalTrials ? bestPortalTrials : bestClassic;
+}
+function getDifficultyProgress(){
+  return Math.min(1, Math.max(0, (state.time - 600) / 4800));
+}
+function getDifficultyStage(){
+  return 1 + Math.min(4, Math.floor(getDifficultyProgress() * 5));
+}
+function getNextPortalDelay(){
+  const difficulty = getDifficultyProgress();
+  const minimum = 720 - Math.floor(difficulty * 120);
+  const variance = 360 - Math.floor(difficulty * 120);
+  return minimum + Math.floor(Math.random() * variance);
+}
+function portalColor(kind){
+  if(kind==='gravity') return COLORS.gold;
+  if(kind==='jetpack') return COLORS.cyan;
+  if(kind==='forest') return COLORS.forest;
+  if(kind==='normal') return COLORS.magenta;
+  return COLORS.purple;
+}
+function portalLabel(kind){
+  if(kind==='gravity') return 'Gravity';
+  if(kind==='jetpack') return 'Jetpack';
+  if(kind==='forest') return 'Forest';
+  if(kind==='normal') return 'Normal';
+  return 'Spider';
+}
+function getActiveStateLabel(){
+  const parts = [];
+  if(state.mode===1) parts.push('SPIDER');
+  else if(state.mode===2) parts.push('JETPACK');
+  else parts.push('RUNNER');
+  if(state.gravityDir===-1) parts.push('GRAVITY');
+  if(state.forestMode) parts.push('FOREST');
+  return parts.join(' + ');
+}
+function getPortalTransitionTag(kind){
+  if(kind==='normal') return 'TEMPORARY NORMAL';
+  if(kind==='spider'){
+    if(state.mode===2 || state.gravityDir===-1) return 'FULL SWITCH';
+    if(state.forestMode) return 'COMBINED';
+    return state.mode===1 ? 'TOGGLE' : 'SWITCHED';
+  }
+  if(kind==='gravity'){
+    if(state.mode===1) return 'FULL SWITCH';
+    if(state.mode===2 || state.forestMode) return 'COMBINED';
+    return state.gravityDir===-1 ? 'TOGGLE' : 'SWITCHED';
+  }
+  if(kind==='jetpack'){
+    if(state.mode===1) return 'FULL SWITCH';
+    if(state.gravityDir===-1 || state.forestMode) return 'COMBINED';
+    return state.mode===2 ? 'TOGGLE' : 'SWITCHED';
+  }
+  if(kind==='forest'){
+    if(state.mode!==0 || state.gravityDir===-1) return 'COMBINED';
+    return state.forestMode ? 'TOGGLE' : 'SWITCHED';
+  }
+  return 'SWITCHED';
+}
+function showPortalBanner(kind,text,subtext=''){
+  state.portalBannerFrames = state.portalBannerTotal;
+  state.portalBannerText = text;
+  state.portalBannerSubtext = subtext;
+  state.portalBannerColor = portalColor(kind);
 }
 function emit(x,y,color,count=8,spread=3){
   for(let i=0;i<count;i++){
@@ -141,6 +202,7 @@ function reset(){
   state.started=false; state.gameOver=false; state.speed=6.1; state.time=0; state.cameraShake=0;
   state.phase=0; state.mode=0; state.gravityDir=1; state.particles=[]; state.obstacles=[]; state.platforms=[]; state.pickups=[]; state.portals=[]; state.phaseTransfer=null; state.portalEventActive=false; state.nextPortalEvent=900; state.portalExitDueTime=null; state.portalExitKind=null; state.forestMode=false; state.spiderSide='floor'; state.spiderTransitFrames=0; state.jetpackThrust=0; state.lastGroundHazard=''; state.showHelp=false;
   state.portalBaseline=null;
+  state.portalBannerFrames=0; state.portalBannerText=''; state.portalBannerSubtext=''; state.portalBannerColor=COLORS.magenta; state.portalPulseFrames=0;
   state.pendingRunStartFrames=0; state.portalTrial=null; state.portalIntroFrames=0;
   state.nextMovingPlatformChance=1/8; state.playerOnPlatform=false; state.jumpStartedFromPlatform=false; state.platformDropChainActive=false; state.platformJumpBonus=35;
   player.x=160; player.y=groundY-player.h; player.vy=0; player.onGround=true; player.onCeiling=false; player.scaleX=1; player.scaleY=1; player.rotation=0; player.targetRotation=0; player.trail=[];
@@ -359,7 +421,8 @@ function spawnPlatformObstacle(type, platform){
 function spawnPlatform(){
   const w=120+Math.random()*80, h=18;
   const maxRise = 150;
-  const moving = Math.random() < state.nextMovingPlatformChance;
+  const movingChance = Math.min(0.65, state.nextMovingPlatformChance * (1 + getDifficultyProgress()*0.8));
+  const moving = Math.random() < movingChance;
   const moveAxis = moving ? (Math.random() < 0.7 ? 'horizontal' : 'vertical') : null;
   let y;
   if(state.gravityDir===1){
@@ -648,7 +711,6 @@ function updateSpiderPhysics(){
 }
 
 function updateJetpackPhysics(){
-  // Smooth ramp up while holding, but only a tiny amount of carry when released.
   const maxThrust = 5.0;
   const targetThrust = jetpackHeld ? maxThrust : 0;
   state.jetpackThrust += (targetThrust - state.jetpackThrust) * 0.22;
@@ -659,7 +721,7 @@ function updateJetpackPhysics(){
     player.vy += player.gravity * 0.42 * state.gravityDir;
     player.vy += -state.jetpackThrust * state.gravityDir;
   }else{
-    const maxCarry = -0.76 * state.gravityDir; // doubled carry on release
+    const maxCarry = -0.76 * state.gravityDir;
     if(player.vy * state.gravityDir < 0){
       if(state.gravityDir === 1){
         player.vy = Math.max(player.vy, maxCarry);
@@ -676,7 +738,6 @@ function updateJetpackPhysics(){
   player.onGround = false;
   player.onCeiling = false;
 
-  // Land on the tops of floating platforms in jetpack mode.
   for(const pf of state.platforms){
     const withinX = player.x + player.w > pf.x + 6 && player.x < pf.x + pf.w - 6;
     if(!withinX) continue;
@@ -719,6 +780,8 @@ function update(){
     pt.x += pt.vx; pt.y += pt.vy; pt.vy += 0.05; pt.life -= 1;
   }
   state.particles = state.particles.filter(p=>p.life>0);
+  if(state.portalBannerFrames > 0) state.portalBannerFrames -= 1;
+  if(state.portalPulseFrames > 0) state.portalPulseFrames -= 1;
   if(!state.started || state.gameOver) return;
 
   if(state.pendingRunStartFrames > 0){
@@ -727,9 +790,9 @@ function update(){
     return;
   }
 
+  const difficulty = getDifficultyProgress();
+  state.speed = 6.1 + difficulty * 1.0;
   state.score += 0.12 + state.speed * 0.016;
-  // speed no longer increases
-
 
   const wasOnPlatform = state.playerOnPlatform;
   if(state.mode===0) updateRunnerPhysics(); else if(state.mode===1) updateSpiderPhysics(); else updateJetpackPhysics();
@@ -753,7 +816,7 @@ function update(){
     state.obstacles.length ? state.obstacles[state.obstacles.length-1].x : -9999,
     state.platforms.length ? state.platforms[state.platforms.length-1].x : -9999
   );
-  const portalBuffer = 272; // about 8 spike widths
+  const portalBuffer = 272;
   const nextSpawnX = W + 40;
   const portalTooClose = state.portals.some(po => {
     const portalLeft = po.x - portalBuffer;
@@ -761,7 +824,8 @@ function update(){
     return nextSpawnX >= portalLeft && nextSpawnX <= portalRight;
   }) || isPortalIncomingSoon();
   const spawnSpacingMultiplier = state.forestMode ? 1.15 : 1;
-  if(lastSolidX < W-(145 * spawnSpacingMultiplier) && !portalTooClose){
+  const baseSpawnSpacing = 145 - difficulty * 22;
+  if(lastSolidX < W-(baseSpawnSpacing * spawnSpacingMultiplier) && !portalTooClose){
     const r=Math.random();
     if(state.mode===0){
       if(state.gravityDir===1){
@@ -807,8 +871,6 @@ function update(){
     }
   }
 
-  // Portal events: a start portal appears at a random interval around ~12s.
-  // After you hit it, the matching end portal appears exactly 12s later.
   if(!state.portalEventActive && state.time >= state.nextPortalEvent){
     state.portalEventActive = true;
     const portalKinds = getPortalKindsForCurrentRun();
@@ -818,6 +880,7 @@ function update(){
     else if(chosen === 'jetpack') spawnJetpackPortal(true);
     else if(chosen === 'forest') spawnForestPortal(true);
     else spawnNormalPortal(true);
+    showPortalBanner(chosen, `${portalLabel(chosen)} PORTAL INCOMING`, 'GET READY');
   }
 
   if(Math.random()<0.006 && (state.pickups.length===0 || state.pickups[state.pickups.length-1].x < W-260) && !portalTooClose) spawnPickup();
@@ -860,8 +923,10 @@ function update(){
   }
 
   if(state.portalEventActive && state.portalExitDueTime !== null && state.time >= state.portalExitDueTime){
-    if(!state.portals.some(p => p.ender && p.kind === state.portalExitKind)){
-      spawnEndPortal(state.portalExitKind);
+    const exitKind = state.portalExitKind;
+    if(!state.portals.some(p => p.ender && p.kind === exitKind)){
+      spawnEndPortal(exitKind);
+      showPortalBanner(exitKind, `${portalLabel(exitKind)} EXIT INCOMING`, 'RETURN PORTAL');
     }
     state.portalExitDueTime = null;
   }
@@ -877,6 +942,9 @@ function update(){
       po.hitCooldown = 12;
       po.triggered = true;
       state.score += 100;
+      const transitionTag = po.ender ? 'RESTORING' : getPortalTransitionTag(po.kind);
+      showPortalBanner(po.kind, po.ender ? `${portalLabel(po.kind)} EXIT` : `${portalLabel(po.kind)} PORTAL`, transitionTag);
+      state.portalPulseFrames = 18;
 
       if(po.kind==='spider'){
         const isNormalState = state.mode===0 && state.gravityDir===1 && !state.forestMode;
@@ -920,7 +988,7 @@ function update(){
           state.portalEventActive = false;
           state.portalExitDueTime = null;
           state.portalExitKind = null;
-          state.nextPortalEvent = state.time + (720 + Math.floor(Math.random()*360));
+          state.nextPortalEvent = state.time + getNextPortalDelay();
         }
 
       } else if(po.kind==='gravity'){
@@ -955,7 +1023,7 @@ function update(){
           state.portalEventActive = false;
           state.portalExitDueTime = null;
           state.portalExitKind = null;
-          state.nextPortalEvent = state.time + (720 + Math.floor(Math.random()*360));
+          state.nextPortalEvent = state.time + getNextPortalDelay();
         }
       } else if(po.kind==='jetpack'){
         const isNormalState = state.mode===0 && state.gravityDir===1 && !state.forestMode;
@@ -986,7 +1054,7 @@ function update(){
           state.portalEventActive = false;
           state.portalExitDueTime = null;
           state.portalExitKind = null;
-          state.nextPortalEvent = state.time + (720 + Math.floor(Math.random()*360));
+          state.nextPortalEvent = state.time + getNextPortalDelay();
         }
       } else if(po.kind==='forest'){
         const isNormalState = state.mode===0 && state.gravityDir===1 && !state.forestMode;
@@ -1016,7 +1084,7 @@ function update(){
           state.portalEventActive = false;
           state.portalExitDueTime = null;
           state.portalExitKind = null;
-          state.nextPortalEvent = state.time + (720 + Math.floor(Math.random()*360));
+          state.nextPortalEvent = state.time + getNextPortalDelay();
         }
       } else if(po.kind==='normal'){
         const hadBaseline = !!state.portalBaseline;
@@ -1054,20 +1122,13 @@ function update(){
         emit(player.x+player.w/2, player.y+player.h/2, COLORS.magenta, 18, 6);
 
         if(!po.ender){
-          if(state.selectedGameMode === GAME_MODES.portalTrials){
-            state.portalEventActive = false;
-            state.portalExitDueTime = null;
-            state.portalExitKind = null;
-            state.nextPortalEvent = state.time + (720 + Math.floor(Math.random()*360));
-          } else {
-            state.portalExitDueTime = state.time + 720;
-            state.portalExitKind = 'normal';
-          }
+          state.portalExitDueTime = state.time + 720;
+          state.portalExitKind = 'normal';
         } else {
           state.portalEventActive = false;
           state.portalExitDueTime = null;
           state.portalExitKind = null;
-          state.nextPortalEvent = state.time + (720 + Math.floor(Math.random()*360));
+          state.nextPortalEvent = state.time + getNextPortalDelay();
         }
       }
     }
@@ -1099,7 +1160,10 @@ function update(){
   state.platforms = state.platforms.filter(p => p.x + p.w > -80);
   state.pickups = state.pickups.filter(p => !p.collected && p.x + p.r > -50);
   state.portals = state.portals.filter(p => p.x + p.w > -70 && !p.triggered && (p.ttl === undefined || p.ttl > 0));
-  if(state.portalEventActive && !state.portals.length && state.portalExitDueTime === null){ state.portalEventActive = false; state.nextPortalEvent = state.time + (720 + Math.floor(Math.random()*360)); }
+  if(state.portalEventActive && !state.portals.length && state.portalExitDueTime === null){
+    state.portalEventActive = false;
+    state.nextPortalEvent = state.time + getNextPortalDelay();
+  }
 
   if(state.cameraShake > 0) state.cameraShake *= 0.86;
 }
@@ -1192,13 +1256,7 @@ function drawPlatform(p){
   ctx.restore();
 }
 function drawPortal(p){
-  const color = p.kind==='gravity'
-    ? COLORS.gold
-    : (p.kind==='jetpack'
-      ? COLORS.cyan
-      : (p.kind==='forest'
-        ? COLORS.forest
-        : (p.kind==='normal' ? COLORS.magenta : COLORS.purple)));
+  const color = portalColor(p.kind);
   const cx = p.x + p.w/2;
   const wave = Math.sin(state.time*0.08 + p.x*0.03);
 
@@ -1279,6 +1337,17 @@ function drawPortal(p){
     ctx.fillRect(p.x + p.w + 7 + i*8, 0, 3, H);
   }
   ctx.globalAlpha = 1;
+
+  ctx.save();
+  ctx.translate(cx, H/2);
+  ctx.rotate(-Math.PI/2);
+  ctx.textAlign='center';
+  ctx.fillStyle='rgba(255,255,255,.96)';
+  ctx.font='bold 13px system-ui';
+  ctx.shadowBlur=10;
+  ctx.shadowColor=color;
+  ctx.fillText(`${p.ender ? 'EXIT' : 'ENTER'} ${portalLabel(p.kind).toUpperCase()}`, 0, 4);
+  ctx.restore();
   ctx.restore();
 }
 function drawObstacle(o){
@@ -1411,7 +1480,14 @@ function drawPlayer(){
 }
 function drawHUDOverlay(){}
 function drawOverlay(){
-  // Score always visible
+  if(state.portalPulseFrames > 0){
+    ctx.save();
+    ctx.globalAlpha = 0.12 * (state.portalPulseFrames / 18);
+    ctx.fillStyle = state.portalBannerColor;
+    ctx.fillRect(0,0,W,H);
+    ctx.restore();
+  }
+
   ctx.save();
   ctx.textAlign='left';
   ctx.fillStyle='rgba(255,255,255,.96)';
@@ -1423,14 +1499,69 @@ function drawOverlay(){
   ctx.fillText((state.selectedGameMode === GAME_MODES.portalTrials ? 'Portal Trials Best: ' : 'Classic Best: ') + getBestForCurrentGameMode(), 18, 58);
   ctx.restore();
 
+  if(state.started){
+    ctx.save();
+    ctx.textAlign='right';
+    ctx.fillStyle='rgba(255,255,255,.88)';
+    ctx.font='bold 16px system-ui';
+    ctx.fillText(`Difficulty ${getDifficultyStage()}/5`, W-18, 30);
+    ctx.font='14px system-ui';
+    ctx.fillStyle='rgba(255,255,255,.72)';
+    ctx.fillText(`Active: ${getActiveStateLabel()}`, W-18, 52);
+    ctx.restore();
+  }
+
   if(state.started && state.selectedGameMode === GAME_MODES.portalTrials && state.portalTrial){
     ctx.save();
     ctx.textAlign = 'center';
     ctx.fillStyle = '#fff';
     ctx.shadowBlur = 14;
     ctx.shadowColor = state.portalTrial.color;
-    ctx.font = 'bold 24px system-ui';
-    ctx.fillText(`Portal Trials: ${state.portalTrial.label}`, W/2, 34);
+    ctx.font = 'bold 22px system-ui';
+    ctx.fillText(`Trial Base: ${state.portalTrial.label}`, W/2, 32);
+    ctx.restore();
+  }
+
+  if(state.started && state.portalEventActive){
+    let eventText = '';
+    if(state.portalExitDueTime !== null && state.portalExitKind){
+      const seconds = Math.max(0, (state.portalExitDueTime - state.time) / 60);
+      eventText = `${portalLabel(state.portalExitKind)} exit spawns in ${seconds.toFixed(1)}s`;
+    } else {
+      const endPortal = state.portals.find(p => p.ender);
+      if(endPortal) eventText = `${portalLabel(endPortal.kind)} exit portal incoming`;
+    }
+    if(eventText){
+      ctx.save();
+      ctx.textAlign='center';
+      ctx.font='bold 15px system-ui';
+      ctx.fillStyle='rgba(255,255,255,.88)';
+      ctx.fillText(eventText, W/2, 58);
+      ctx.restore();
+    }
+  }
+
+  if(state.started && state.portalBannerFrames > 0 && state.portalBannerText){
+    const progress = state.portalBannerFrames / state.portalBannerTotal;
+    const alpha = Math.min(1, progress * 2.5);
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.textAlign='center';
+    ctx.fillStyle='rgba(5,10,23,.76)';
+    ctx.beginPath();
+    ctx.roundRect(W/2-205, 88, 410, 76, 18);
+    ctx.fill();
+    ctx.strokeStyle=state.portalBannerColor;
+    ctx.lineWidth=2;
+    ctx.shadowBlur=20;
+    ctx.shadowColor=state.portalBannerColor;
+    ctx.stroke();
+    ctx.fillStyle='#fff';
+    ctx.font='bold 28px system-ui';
+    ctx.fillText(state.portalBannerText, W/2, 119);
+    ctx.font='bold 14px system-ui';
+    ctx.fillStyle=state.portalBannerColor;
+    ctx.fillText(state.portalBannerSubtext, W/2, 145);
     ctx.restore();
   }
 
@@ -1460,12 +1591,12 @@ function drawOverlay(){
         'Color rule: same-color hazard kills you. Opposite-color hazard is safe, and you switch color after exiting it.',
         'Platforms: normal mode and spider can use floating platforms. Jetpack can land on top of them. Spider can collect stars too.',
         'Spider portal (purple): switches into spider mode. Press jump to snap between floor, ceiling, and valid platform surfaces.',
-        'Gravity portal: flips gravity so the level becomes upside down. Another gravity portal flips it back.',
-        'Jetpack portal: hold jump to rise, release to let gravity pull you back down.',
-        'Forest portal: turns you and spawned hazards forest green. In forest mode you only die to forest hazards, and spacing increases 1.15x.',
-        'Stars: collect them for 75 points.',
-        'Portals: a portal event starts randomly, then the matching ending portal arrives later.',
-        'Lose: after crashing, you return to the menu.'
+        'Gravity portal: flips gravity. It combines with Jetpack and Forest, but Spider forces a full switch.',
+        'Jetpack portal: hold jump to rise, release to let gravity pull you back down. It can combine with Gravity and Forest.',
+        'Forest portal: layers with the other portal modes and changes spawned hazards to forest green.',
+        'Normal portal: temporarily returns you to normal, then its matching exit restores your previous portal state.',
+        'Stars: collect them for 125 points.',
+        'Difficulty: runs gradually speed up, gaps tighten, and moving platforms become more common.'
       ];
       let y = 145;
       for(const line of lines){
